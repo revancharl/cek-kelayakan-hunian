@@ -1,4 +1,4 @@
-const JENIS_PER_KATEGORI = {
+﻿const JENIS_PER_KATEGORI = {
   tembok: ['retak_rambut', 'retak_struktural', 'jamur_lembap', 'rembes_rembesan', 'tidak_ada_masalah'],
   selokan: ['selokan_tersumbat', 'genangan', 'tidak_ada_masalah'],
   tanah: ['tanah_retak_urukan', 'tanah_amblas', 'genangan', 'tidak_ada_masalah'],
@@ -56,7 +56,7 @@ async function analyzePhoto({ imageBase64, mimeType, kategori }) {
   }
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw Object.assign(new Error('Fitur analisis foto belum dikonfigurasi. Admin perlu mengisi GEMINI_API_KEY di Environment Variables Vercel.'), { status: 503 });
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 
   const r = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -77,7 +77,13 @@ async function analyzePhoto({ imageBase64, mimeType, kategori }) {
     }
   );
   if (!r.ok) {
-    throw Object.assign(new Error(`Gemini API error ${r.status}`), { status: 502 });
+    let detail = '';
+    try {
+      const errorBody = await r.json();
+      detail = errorBody.error?.message || '';
+    } catch {}
+    console.error('Gemini request failed:', { status: r.status, model, detail: detail.slice(0, 500) });
+    throw Object.assign(new Error(`Gemini API error ${r.status}: ${detail.slice(0, 250) || 'Tidak ada detail dari Google'}`), { status: 502 });
   }
   const j = await r.json();
   const text = j.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -92,3 +98,5 @@ async function analyzePhoto({ imageBase64, mimeType, kategori }) {
 }
 
 module.exports = { analyzePhoto, sanitize, JENIS_PER_KATEGORI };
+
+
