@@ -1,0 +1,10 @@
+node_modules/
+**/node_modules/
+.env
+**/.env
+.dart_tool/
+**/.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.idea/
+.vscode/

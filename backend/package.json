@@ -1,0 +1,16 @@
+{
+  "name": "cek-hunian-backend",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.js",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "suncalc": "^1.9.0"
+  }
+}
