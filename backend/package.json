@@ -1,9 +1,11 @@
 {
-  "name": "cek-hunian-backend",
+  "name": "self-survey-api",
   "version": "0.1.0",
   "private": true,
   "main": "src/index.js",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test test/*.test.js"

@@ -6,7 +6,7 @@ const JENIS_PER_KATEGORI = {
 };
 const KEPARAHAN = ['ringan', 'sedang', 'berat'];
 const MIME_OK = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const MAX_BYTES = 6 * 1024 * 1024;
+const MAX_BYTES = 3 * 1024 * 1024;
 
 function buildPrompt(kategori) {
   const jenis = JENIS_PER_KATEGORI[kategori].join(', ');
@@ -52,10 +52,10 @@ async function analyzePhoto({ imageBase64, mimeType, kategori }) {
   if (!JENIS_PER_KATEGORI[kategori]) throw Object.assign(new Error('kategori tidak valid'), { status: 400 });
   if (!MIME_OK.has(mimeType)) throw Object.assign(new Error('format gambar harus jpeg/png/webp'), { status: 400 });
   if (typeof imageBase64 !== 'string' || imageBase64.length * 0.75 > MAX_BYTES) {
-    throw Object.assign(new Error('gambar kosong atau lebih dari 6 MB'), { status: 400 });
+    throw Object.assign(new Error('gambar kosong atau lebih dari 3 MB'), { status: 400 });
   }
   const key = process.env.GEMINI_API_KEY;
-  if (!key) throw Object.assign(new Error('GEMINI_API_KEY belum diset di server'), { status: 500 });
+  if (!key) throw Object.assign(new Error('Fitur analisis foto belum dikonfigurasi. Admin perlu mengisi GEMINI_API_KEY di Environment Variables Vercel.'), { status: 503 });
   const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
   const r = await fetch(
