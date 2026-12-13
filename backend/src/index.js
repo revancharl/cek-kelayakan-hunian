@@ -63,7 +63,7 @@ app.get('/', (_req, res) => {
   res.json({
     service: 'Self Survey API',
     status: 'ready',
-    endpoints: ['GET /health', 'POST /assess', 'POST /analyze-photo'],
+    endpoints: ['GET /health', 'GET /app-version', 'POST /assess', 'POST /analyze-photo'],
   });
 });
 
@@ -76,6 +76,18 @@ app.get('/health', (_req, res) => {
   });
 });
 
+app.get('/app-version', (_req, res) => {
+  delete require.cache[require.resolve('./app-version.json')];
+  const info = require('./app-version.json');
+  res.set('Cache-Control', 'public, max-age=60');
+  res.json({
+    version: String(info.version || ''),
+    build: Number(info.build) || 0,
+    notes: String(info.notes || ''),
+    apkUrl: String(info.apkUrl || ''),
+    force: info.force === true,
+  });
+});
 app.post('/assess', rateLimit({ key: 'assess', limit: 30, windowMs: 60_000 }), async (req, res) => {
   const lat = num(req.body?.lat);
   const lon = num(req.body?.lon);
