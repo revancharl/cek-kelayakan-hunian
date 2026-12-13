@@ -315,7 +315,6 @@ async function getHistoricalDibiRegionalSummary(lat, lon) {
     spatialRel: 'esriSpatialRelIntersects',
     outFields: 'NAMA_PROP,NAMA_KAB,PROVINSI,KABKOTA,id_kab_bps,kabupaten,Total_basa,Total_ba_1,Total_keri',
     returnGeometry: 'false',
-    resultRecordCount: '1',
     f: 'json',
   });
   const data = await fetchJson(DIBI_HISTORICAL_LAYER, {
