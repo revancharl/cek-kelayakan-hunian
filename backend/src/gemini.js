@@ -1,41 +1,71 @@
+
 const JENIS_PER_KATEGORI = {
   tembok: [
-    'retak_rambut', 'retak_struktural', 'jamur_lembap', 'rembes_rembesan',
+    'retak_rambut',
+    'retak_struktural',
+    'jamur_lembap',
+    'rembes_rembesan',
     'tidak_ada_masalah',
   ],
   lantai: [
-    'lantai_retak', 'lantai_ambles', 'lantai_terangkat', 'genangan',
+    'lantai_retak',
+    'lantai_ambles',
+    'lantai_terangkat',
+    'genangan',
     'tidak_ada_masalah',
   ],
   atap: [
-    'genteng_rusak', 'atap_bocor', 'rangka_atap_rusak',
+    'genteng_rusak',
+    'atap_bocor',
+    'rangka_atap_rusak',
     'tidak_ada_masalah',
   ],
   plafon: [
-    'plafon_bercak_air', 'plafon_jamur', 'plafon_melendut', 'plafon_rusak',
+    'plafon_bercak_air',
+    'plafon_jamur',
+    'plafon_melendut',
+    'plafon_rusak',
     'tidak_ada_masalah',
   ],
   pondasi: [
-    'pondasi_retak', 'pondasi_ambles', 'pondasi_terekspos',
+    'pondasi_retak',
+    'pondasi_ambles',
+    'pondasi_terekspos',
     'tidak_ada_masalah',
   ],
   selokan: [
-    'selokan_tersumbat', 'genangan', 'saluran_rusak',
+    'selokan_tersumbat',
+    'genangan',
+    'saluran_rusak',
     'tidak_ada_masalah',
   ],
   tanah: [
-    'tanah_retak_urukan', 'tanah_amblas', 'erosi_tanah', 'genangan',
+    'tanah_retak_urukan',
+    'tanah_amblas',
+    'erosi_tanah',
+    'genangan',
     'tidak_ada_masalah',
   ],
   air: [
-    'air_keruh', 'air_berwarna', 'endapan_air', 'partikel_air',
-    'lapisan_permukaan_air', 'tidak_ada_masalah',
+    'air_keruh',
+    'air_berwarna',
+    'endapan_air',
+    'partikel_air',
+    'lapisan_permukaan_air',
+    'tidak_ada_masalah',
   ],
 };
 
 const KEPARAHAN = ['ringan', 'sedang', 'berat'];
-const MIME_OK = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MIME_OK = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+
 const MAX_BYTES = 3 * 1024 * 1024;
+const MAX_ATTEMPTS = 3;
+const REQUEST_TIMEOUT_MS = 30000;
 
 const KONTEKS = {
   tembok: {
@@ -75,48 +105,123 @@ const KONTEKS = {
 function buildPrompt(kategori) {
   const jenis = JENIS_PER_KATEGORI[kategori].join(', ');
   const konteks = KONTEKS[kategori];
-  return `Kamu membantu pemeriksaan awal visual hunian di Indonesia. Objek pada foto diminta sebagai: ${konteks.nama}.
-Periksa secara aktif dan sistematis tanda visual berikut: ${konteks.fokus}.
-Jangan hanya menjawab aman karena foto tidak sempurna. Bila ada indikasi visual yang masuk akal tetapi belum pasti, laporkan sebagai keparahan ringan atau sedang dengan keyakinan yang sesuai dan jelaskan keterbatasannya. Jangan mengarang ciri yang tidak tampak.
-Jenis temuan yang diizinkan hanya: ${jenis}.
-Gunakan "tidak_ada_masalah" hanya jika objek sesuai kategori, cukup terlihat, dan tidak tampak indikasi masalah. Jika foto terlalu gelap, buram, terlalu jauh, atau bukan objek kategori ini, jangan menyatakan aman; kembalikan temuan kosong dan jelaskan kebutuhan foto ulang pada catatan.
-Keparahan: ringan = indikasi lokal/kosmetik; sedang = kerusakan nyata yang perlu diperiksa/diperbaiki; berat = indikasi serius yang memerlukan pembatasan penggunaan atau pemeriksaan ahli segera. Jangan menyimpulkan integritas struktur hanya dari satu foto.
-Keyakinan adalah keyakinan terhadap keberadaan tanda visual, bukan kepastian diagnosis teknik. Gunakan angka 0 sampai 1 secara jujur.
-Saran harus spesifik terhadap temuan dan berbahasa Indonesia. Untuk retak struktural, pondasi ambles, tanah amblas/erosi, atap/rangka berisiko, sarankan pemeriksaan tenaga ahli. Untuk air, foto tidak dapat mengukur bakteri, virus, logam berat, atau zat terlarut; sarankan uji laboratorium bila digunakan untuk konsumsi.
-"estimasi_luas_m2" hanya angka jika dapat diperkirakan secara masuk akal dari foto dengan objek pembanding; selain itu null.
+
+  return `Kamu membantu pemeriksaan awal visual hunian di Indonesia.
+Objek pada foto diminta sebagai: ${konteks.nama}.
+
+Periksa secara aktif dan sistematis tanda visual berikut:
+${konteks.fokus}.
+
+Jangan hanya menjawab aman karena foto tidak sempurna.
+Bila ada indikasi visual yang masuk akal tetapi belum pasti,
+laporkan sebagai keparahan ringan atau sedang dengan keyakinan
+yang sesuai dan jelaskan keterbatasannya.
+Jangan mengarang ciri yang tidak tampak.
+
+Jenis temuan yang diizinkan hanya:
+${jenis}.
+
+Gunakan "tidak_ada_masalah" hanya jika objek sesuai kategori,
+cukup terlihat, dan tidak tampak indikasi masalah.
+
+Jika foto terlalu gelap, buram, terlalu jauh, atau bukan objek
+kategori ini, jangan menyatakan aman.
+Kembalikan temuan kosong dan jelaskan kebutuhan foto ulang.
+
+Keparahan:
+- ringan = indikasi lokal/kosmetik
+- sedang = kerusakan nyata yang perlu diperiksa/diperbaiki
+- berat = indikasi serius yang memerlukan pembatasan penggunaan
+  atau pemeriksaan ahli segera
+
+Jangan menyimpulkan integritas struktur hanya dari satu foto.
+
+Keyakinan adalah keyakinan terhadap keberadaan tanda visual,
+bukan kepastian diagnosis teknik.
+Gunakan angka 0 sampai 1 secara jujur.
+
+Saran harus spesifik terhadap temuan dan berbahasa Indonesia.
+
+Untuk retak struktural, pondasi ambles, tanah amblas/erosi,
+atap/rangka berisiko, sarankan pemeriksaan tenaga ahli.
+
+Untuk air, foto tidak dapat mengukur bakteri, virus, logam berat,
+atau zat terlarut. Sarankan uji laboratorium bila digunakan
+untuk konsumsi.
+
+"estimasi_luas_m2" hanya angka jika dapat diperkirakan secara
+masuk akal dari foto dengan objek pembanding; selain itu null.
+
 Jawab HANYA JSON dengan struktur persis:
-{"temuan":[{"jenis":"...","keparahan":"ringan|sedang|berat","keyakinan":0.0,"saran":"...","estimasi_luas_m2":null}],"catatan":"..."}
-Jika perlu foto ulang, gunakan "temuan":[] dan jelaskan apa yang perlu diperbaiki dari foto.`;
+{
+  "temuan": [
+    {
+      "jenis": "...",
+      "keparahan": "ringan|sedang|berat",
+      "keyakinan": 0.0,
+      "saran": "...",
+      "estimasi_luas_m2": null
+    }
+  ],
+  "catatan": "..."
+}
+
+Jika perlu foto ulang, gunakan temuan kosong dan jelaskan
+apa yang perlu diperbaiki dari foto.`;
 }
 
 function sanitize(raw, kategori) {
   const allowed = new Set(JENIS_PER_KATEGORI[kategori]);
   const temuan = [];
+
   for (const t of Array.isArray(raw?.temuan) ? raw.temuan : []) {
     if (!allowed.has(t?.jenis)) continue;
-    const keparahan = KEPARAHAN.includes(t.keparahan) ? t.keparahan : 'sedang';
+
+    const keparahan = KEPARAHAN.includes(t.keparahan)
+      ? t.keparahan
+      : 'sedang';
+
     const parsedConfidence = Number(t.keyakinan);
+
     const keyakinan = Number.isFinite(parsedConfidence)
       ? Math.max(0, Math.min(1, parsedConfidence))
       : 0.5;
-    const parsedArea = Number(t.estimasi_luas_m2);
+
+    const parsedArea =
+      t.estimasi_luas_m2 === null
+        ? NaN
+        : Number(t.estimasi_luas_m2);
+
     temuan.push({
       jenis: t.jenis,
       keparahan,
       keyakinan,
       saran: String(t.saran || '').slice(0, 300),
-      estimasi_luas_m2: Number.isFinite(parsedArea) && parsedArea > 0 ? parsedArea : null,
+      estimasi_luas_m2:
+        Number.isFinite(parsedArea) && parsedArea > 0
+          ? parsedArea
+          : null,
       kategori,
     });
   }
 
-  const issues = temuan.filter((t) => t.jenis !== 'tidak_ada_masalah');
+  const issues = temuan.filter(
+    (t) => t.jenis !== 'tidak_ada_masalah',
+  );
+
   let status;
-  if (issues.some((t) => t.keparahan === 'berat' && t.keyakinan >= 0.6)) {
+
+  if (
+    issues.some(
+      (t) => t.keparahan === 'berat' && t.keyakinan >= 0.6,
+    )
+  ) {
     status = 'bahaya';
   } else if (issues.length > 0) {
     status = 'perhatian';
-  } else if (temuan.some((t) => t.jenis === 'tidak_ada_masalah')) {
+  } else if (
+    temuan.some((t) => t.jenis === 'tidak_ada_masalah')
+  ) {
     status = 'aman';
   } else {
     status = 'perlu_foto_ulang';
@@ -129,69 +234,241 @@ function sanitize(raw, kategori) {
   };
 }
 
-async function analyzePhoto({ imageBase64, mimeType, kategori }) {
-  if (!JENIS_PER_KATEGORI[kategori]) {
-    throw Object.assign(new Error('Kategori pemeriksaan tidak valid.'), { status: 400 });
-  }
-  if (!MIME_OK.has(mimeType)) {
-    throw Object.assign(new Error('Format gambar harus jpeg/png/webp.'), { status: 400 });
-  }
-  if (typeof imageBase64 !== 'string' || imageBase64.length === 0 || imageBase64.length * 0.75 > MAX_BYTES) {
-    throw Object.assign(new Error('Gambar kosong atau lebih dari 3 MB.'), { status: 400 });
-  }
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) {
-    throw Object.assign(new Error('Fitur analisis foto belum dikonfigurasi. Admin perlu mengisi GEMINI_API_KEY di Environment Variables Vercel.'), { status: 503 });
-  }
-  const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: buildPrompt(kategori) },
-            { inline_data: { mime_type: mimeType, data: imageBase64 } },
-          ],
-        }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.25 },
-      }),
-    },
+function getRetryDelay(body, attempt) {
+  const details = body?.error?.details || [];
+
+  const retryInfo = details.find(
+    (item) =>
+      item['@type']?.includes('RetryInfo'),
   );
 
-  if (!response.ok) {
-    let detail = '';
+  const retryText = retryInfo?.retryDelay;
+
+  if (typeof retryText === 'string') {
+    const seconds = Number.parseFloat(retryText);
+
+    if (Number.isFinite(seconds)) {
+      return Math.min(
+        30000,
+        Math.max(1000, seconds * 1000),
+      );
+    }
+  }
+
+  return Math.min(10000, 2000 * (2 ** attempt));
+}
+
+function isQuotaExceeded(message) {
+  return /quota|billing|limit:\s*0|exceeded your current quota/i.test(
+    String(message || ''),
+  );
+}
+
+async function analyzePhoto({
+  imageBase64,
+  mimeType,
+  kategori,
+}) {
+  if (!JENIS_PER_KATEGORI[kategori]) {
+    throw Object.assign(
+      new Error('Kategori pemeriksaan tidak valid.'),
+      { status: 400 },
+    );
+  }
+
+  if (!MIME_OK.has(mimeType)) {
+    throw Object.assign(
+      new Error('Format gambar harus jpeg/png/webp.'),
+      { status: 400 },
+    );
+  }
+
+  if (
+    typeof imageBase64 !== 'string' ||
+    imageBase64.length === 0 ||
+    imageBase64.length * 0.75 > MAX_BYTES
+  ) {
+    throw Object.assign(
+      new Error('Gambar kosong atau lebih dari 3 MB.'),
+      { status: 400 },
+    );
+  }
+
+  const key = process.env.GEMINI_API_KEY;
+
+  if (!key) {
+    throw Object.assign(
+      new Error(
+        'Fitur analisis foto belum dikonfigurasi. Admin perlu mengisi GEMINI_API_KEY di Environment Variables Vercel.',
+      ),
+      { status: 503 },
+    );
+  }
+
+  const model =
+    process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+
+  const url =
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+
+  const requestBody = JSON.stringify({
+    contents: [
+      {
+        parts: [
+          { text: buildPrompt(kategori) },
+          {
+            inline_data: {
+              mime_type: mimeType,
+              data: imageBase64,
+            },
+          },
+        ],
+      },
+    ],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.25,
+    },
+  });
+
+  let response;
+  let responseBody;
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const controller = new AbortController();
+
+    const timeout = setTimeout(
+      () => controller.abort(),
+      REQUEST_TIMEOUT_MS,
+    );
+
     try {
-      const body = await response.json();
-      detail = body.error?.message || '';
-    } catch (_) {}
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key,
+        },
+        body: requestBody,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        throw Object.assign(
+          new Error(
+            'Permintaan analisis Gemini melewati batas waktu. Coba kembali.',
+          ),
+          { status: 504 },
+        );
+      }
+
+      throw Object.assign(
+        new Error('Tidak dapat menghubungi layanan Gemini. Periksa koneksi backend.'),
+        { status: 502 },
+      );
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    if (response.ok) {
+      responseBody = await response.json();
+      break;
+    }
+
+    try {
+      responseBody = await response.json();
+    } catch (_) {
+      responseBody = {};
+    }
+
+    const detail =
+      responseBody?.error?.message || '';
+
     console.error('Gemini request failed:', {
       status: response.status,
       model,
-      detail: detail.slice(0, 500),
+      attempt: attempt + 1,
+      detail: detail.slice(0, 300),
     });
+
+    if (response.status === 429 && isQuotaExceeded(detail)) {
+      throw Object.assign(
+        new Error(
+          'Kuota Gemini API habis atau batas penggunaan tercapai. Periksa kuota dan billing Google AI Studio.',
+        ),
+        { status: 429 },
+      );
+    }
+
+    const retryable =
+      response.status === 429 ||
+      response.status === 503;
+
+    if (!retryable) {
+      throw Object.assign(
+        new Error(
+          `Gemini API error ${response.status}: ${
+            detail.slice(0, 250) ||
+            'Tidak ada detail dari Google.'
+          }`,
+        ),
+        { status: 502 },
+      );
+    }
+
+    if (attempt === MAX_ATTEMPTS - 1) {
+      throw Object.assign(
+        new Error(
+          'Gemini sedang membatasi permintaan. Silakan tunggu beberapa saat lalu coba kembali.',
+        ),
+        { status: 503 },
+      );
+    }
+
+    const delay = getRetryDelay(responseBody, attempt);
+
+    console.log(
+      `Gemini retry ${attempt + 1}/${MAX_ATTEMPTS - 1} setelah ${delay}ms`,
+    );
+
+    await sleep(delay);
+  }
+
+  const output =
+    responseBody?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+  if (!output) {
     throw Object.assign(
-      new Error(`Gemini API error ${response.status}: ${detail.slice(0, 250) || 'Tidak ada detail dari Google'}`),
+      new Error(
+        'Gemini tidak mengembalikan hasil analisis. Foto belum dapat dinilai.',
+      ),
       { status: 502 },
     );
   }
 
-  const body = await response.json();
-  const output = body.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!output) {
-    throw Object.assign(new Error('Gemini tidak mengembalikan hasil analisis. Foto belum dapat dinilai.'), { status: 502 });
-  }
-
   let parsed;
+
   try {
     parsed = JSON.parse(output);
   } catch (_) {
-    throw Object.assign(new Error('Format jawaban Gemini tidak valid. Foto belum dapat dinilai.'), { status: 502 });
+    throw Object.assign(
+      new Error(
+        'Format jawaban Gemini tidak valid. Foto belum dapat dinilai.',
+      ),
+      { status: 502 },
+    );
   }
+
   return sanitize(parsed, kategori);
 }
 
-module.exports = { analyzePhoto, sanitize, JENIS_PER_KATEGORI, buildPrompt };
+module.exports = {
+  analyzePhoto,
+  sanitize,
+  JENIS_PER_KATEGORI,
+  buildPrompt,
+};
