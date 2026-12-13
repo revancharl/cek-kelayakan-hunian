@@ -129,7 +129,7 @@ app.post('/assess', rateLimit({ key: 'assess', limit: 30, windowMs: 60_000 }), a
   });
 });
 
-app.post('/analyze-photo', rateLimit({ key: 'photo', limit: 15, windowMs: 60_000 }), async (req, res) => {
+app.post('/analyze-photo', rateLimit({ key: 'photo', limit: 30, windowMs: 60_000 }), async (req, res) => {
   try {
     const { imageBase64, mimeType, kategori } = req.body || {};
     const result = await analyzePhoto({ imageBase64, mimeType, kategori });
