@@ -5,6 +5,7 @@ const { getHazards } = require('./hazards');
 const { computeAssessment } = require('./scoring');
 const { estimateCost } = require('./costs');
 const { analyzePhoto, sanitize, JENIS_PER_KATEGORI } = require('./gemini');
+const { getDisasterIntelligence } = require('./disaster-intelligence');
 
 const app = express();
 app.disable('x-powered-by');
@@ -63,7 +64,7 @@ app.get('/', (_req, res) => {
   res.json({
     service: 'Self Survey API',
     status: 'ready',
-    endpoints: ['GET /health', 'GET /app-version', 'POST /assess', 'POST /analyze-photo'],
+    endpoints: ['GET /health', 'GET /app-version', 'POST /assess', 'GET /disaster-intelligence', 'POST /analyze-photo'],
   });
 });
 
@@ -128,6 +129,32 @@ app.post('/assess', rateLimit({ key: 'assess', limit: 30, windowMs: 60_000 }), a
       'Hasil adalah penilaian awal berbasis data dan indikasi visual. Bukan pengganti survei geoteknik, pemeriksaan struktur, uji laboratorium air, data bencana resmi, atau pemeriksaan insinyur sebelum keputusan membeli/membangun.',
   });
 });
+
+
+app.get('/disaster-intelligence', rateLimit({ key: 'disaster-intelligence', limit: 12, windowMs: 60_000 }), async (req, res) => {
+  const lat = num(Number(req.query?.lat));
+  const lon = num(Number(req.query?.lon));
+  const radiusKm = req.query?.radiusKm == null ? 25 : num(Number(req.query.radiusKm));
+
+  if (lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+    return res.status(400).json({ error: 'Query lat dan lon harus berupa koordinat yang valid.' });
+  }
+  if (radiusKm == null || radiusKm < 1 || radiusKm > 100) {
+    return res.status(400).json({ error: 'radiusKm harus antara 1 dan 100.' });
+  }
+
+  try {
+    const result = await getDisasterIntelligence({ lat, lon, radiusKm });
+    res.set('Cache-Control', 'private, max-age=60');
+    return res.json(result);
+  } catch (error) {
+    return res.status(error.status || 502).json({
+      error: error.message || 'Analisis kebencanaan tidak dapat dilakukan.',
+      sourceDiagnostics: error.sourceDiagnostics || undefined,
+    });
+  }
+});
+
 
 app.post('/analyze-photo', rateLimit({ key: 'photo', limit: 30, windowMs: 60_000 }), async (req, res) => {
   try {
