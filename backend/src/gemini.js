@@ -471,7 +471,7 @@ const crypto = require('crypto');
 
 const PHOTO_CACHE = new Map();
 const PHOTO_CACHE_LIMIT = 100;
-const GEMINI_MAX_CONCURRENT = 2;
+const GEMINI_MAX_CONCURRENT = 4;
 const GEMINI_COOLDOWN_MS = 5 * 60 * 1000;
 
 let geminiInFlight = 0;
@@ -537,11 +537,8 @@ async function analyzePhoto(input) {
 
   if (cached) PHOTO_CACHE.delete(hash);
 
-  if (Date.now() < geminiCooldownUntil) {
-    return localFallback(
-      'Layanan Gemini sedang dalam masa jeda setelah pembatasan kuota. Coba lagi beberapa menit kemudian.'
-    );
-  }
+  // Cooldown dikelola per provider di vision.js.
+
 
   if (geminiInFlight >= GEMINI_MAX_CONCURRENT) {
     return localFallback(
@@ -552,7 +549,7 @@ async function analyzePhoto(input) {
   geminiInFlight++;
 
   try {
-    const result = await analyzePhotoWithGemini(input);
+    const result = await require('./vision').analyzeWithFallback(input);
 
     PHOTO_CACHE.set(hash, {
       result,
@@ -566,7 +563,7 @@ async function analyzePhoto(input) {
 
     return {
       ...result,
-      mode: 'gemini',
+      mode: result.mode || 'ai',
       ai_tersedia: true,
     };
   } catch (error) {
