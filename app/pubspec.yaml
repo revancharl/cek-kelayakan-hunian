@@ -13,7 +13,7 @@ dependencies:
   flutter_map: ^7.0.2
   latlong2: ^0.9.1
   image_picker: ^1.1.2
-  camera: ^0.11.0
+  camera: ^0.12.2
   audioplayers: ^6.1.0
 
 dev_dependencies:
@@ -25,3 +25,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/alarm.wav
+    - assets/branding/self_survey_mark.png

@@ -1,14 +1,35 @@
-// Mapping jenis temuan foto -> kriteria yang terpengaruh.
+// Mapping temuan visual ke kriteria lokasi/hunian yang terdampak.
 const JENIS_KE_KRITERIA = {
+  // Dinding, lantai, pondasi, tanah, dan air.
   jamur_lembap: 'iklim',
   rembes_rembesan: 'iklim',
   retak_rambut: 'tanah_air',
   retak_struktural: 'tanah_air',
+  lantai_retak: 'tanah_air',
+  lantai_ambles: 'tanah_air',
+  lantai_terangkat: 'tanah_air',
+  pondasi_retak: 'tanah_air',
+  pondasi_ambles: 'tanah_air',
+  pondasi_terekspos: 'tanah_air',
   tanah_retak_urukan: 'tanah_air',
   tanah_amblas: 'tanah_air',
+  erosi_tanah: 'bencana',
   air_keruh: 'tanah_air',
   air_berwarna: 'tanah_air',
+  endapan_air: 'tanah_air',
+  partikel_air: 'tanah_air',
+  lapisan_permukaan_air: 'tanah_air',
+  // Atap dan plafon: kebocoran, pelapukan, dan kelembapan.
+  atap_bocor: 'iklim',
+  genteng_rusak: 'iklim',
+  rangka_atap_rusak: 'iklim',
+  plafon_bercak_air: 'iklim',
+  plafon_jamur: 'iklim',
+  plafon_melendut: 'iklim',
+  plafon_rusak: 'iklim',
+  // Drainase dan genangan.
   selokan_tersumbat: 'bencana',
+  saluran_rusak: 'bencana',
   genangan: 'bencana',
 };
 
@@ -17,13 +38,13 @@ const LABEL = {
   topografi: 'Topografi & ketinggian',
   bencana: 'Kerawanan bencana',
   iklim: 'Iklim mikro',
-  tanah_air: 'Kualitas tanah & air',
+  tanah_air: 'Kondisi tanah, bangunan & air',
   tata_ruang: 'Tata ruang sekitar',
 };
 const PENALTI_KEPARAHAN = { ringan: 8, sedang: 18, berat: 30 };
 const BATAS_RISIKO_TINGGI = 55;
-const BATAS_TANPA_VERIFIKASI = 79; // maksimal skor bila data bencana resmi belum ada
-const BATAS_CAKUPAN = 0.5; // minimal 50% bobot penilaian harus punya data
+const BATAS_TANPA_VERIFIKASI = 79;
+const BATAS_CAKUPAN = 0.5;
 
 const clamp = (v) => Math.max(0, Math.min(100, Math.round(v)));
 
@@ -35,235 +56,248 @@ function verdict(skor) {
 }
 
 function penaltiFoto(findings, kriteria) {
-  let p = 0;
+  let penalty = 0;
   const warnings = [];
-  for (const f of findings) {
-    if (JENIS_KE_KRITERIA[f.jenis] !== kriteria) continue;
-    if (typeof f.keyakinan === 'number' && f.keyakinan < 0.4) continue;
-    p += PENALTI_KEPARAHAN[f.keparahan] ?? 0;
-    warnings.push(`Foto: ${f.jenis.replace(/_/g, ' ')} (${f.keparahan}). ${f.saran || ''}`.trim());
+  for (const finding of findings) {
+    if (JENIS_KE_KRITERIA[finding.jenis] !== kriteria) continue;
+    if (typeof finding.keyakinan === 'number' && finding.keyakinan < 0.4) continue;
+    penalty += PENALTI_KEPARAHAN[finding.keparahan] ?? 0;
+    warnings.push(
+      `Foto: ${finding.jenis.replace(/_/g, ' ')} (${finding.keparahan}). ${finding.saran || ''}`.trim(),
+    );
   }
-  return { p, warnings };
+  return { p: penalty, warnings };
 }
 
-function scoreTopografi(t) {
-  if (!t) return null;
-  let s = 100;
-  const notes = [`Elevasi ±${Math.round(t.elevation)} m, lereng maks ±${t.maxSlope.toFixed(1)}°`];
+function scoreTopografi(terrain) {
+  if (!terrain) return null;
+  let score = 100;
+  const notes = [`Elevasi ±${Math.round(terrain.elevation)} m, lereng maks ±${terrain.maxSlope.toFixed(1)}°`];
   const warnings = [];
-  if (t.basin) {
-    s -= 30;
-    warnings.push('Lokasi berada di cekungan dibanding sekitarnya, air cenderung menggenang.');
+  if (terrain.basin) {
+    score -= 30;
+    warnings.push('Lokasi berada di cekungan dibanding sekitarnya; air berpotensi menggenang.');
   }
-  if (t.elevation < 5) {
-    s -= 25;
-    warnings.push('Elevasi sangat rendah (<5 m), rentan genangan dan rob jika dekat pesisir.');
-  } else if (t.elevation < 15) {
-    s -= 10;
+  if (terrain.elevation < 5) {
+    score -= 25;
+    warnings.push('Elevasi sangat rendah (<5 m); perlu memeriksa potensi genangan/rob setempat.');
+  } else if (terrain.elevation < 15) {
+    score -= 10;
   }
-  if (t.maxSlope >= 20) {
-    s -= 30;
-    warnings.push('Lereng sekitar sangat curam, perlu kajian kestabilan lereng.');
-  } else if (t.maxSlope >= 10) {
-    s -= 15;
-  } else if (t.maxSlope >= 5) {
-    s -= 5;
+  if (terrain.maxSlope >= 20) {
+    score -= 30;
+    warnings.push('Lereng sekitar sangat curam; perlu kajian kestabilan lereng.');
+  } else if (terrain.maxSlope >= 10) {
+    score -= 15;
+  } else if (terrain.maxSlope >= 5) {
+    score -= 5;
   }
-  if (t.cliffEdge) {
-    s -= 15;
-    warnings.push('Ada penurunan tajam di dekat lokasi (indikasi tepi tebing/lereng).');
+  if (terrain.cliffEdge) {
+    score -= 15;
+    warnings.push('Ada perubahan elevasi tajam pada sampel sekitar; perlu inspeksi lapangan.');
   }
-  return { score: clamp(s), notes, warnings, sumber: 'DEM Open-Meteo (~90 m), indikasi' };
+  return { score: clamp(score), notes, warnings, sumber: 'DEM Open-Meteo (~90 m), indikasi topografi' };
 }
 
-function riskFromPoints(pts) {
-  return pts >= 4 ? 'tinggi' : pts >= 2 ? 'sedang' : 'rendah';
+function riskFromPoints(points) {
+  return points >= 4 ? 'tinggi' : points >= 2 ? 'sedang' : 'rendah';
 }
 const PENALTI_LEVEL = { rendah: 0, sedang: 15, tinggi: 35 };
 
-function scoreBencana(t, c, h, findings) {
-  if (!t && !h) return null;
+function scoreBencana(terrain, climate, hazards, findings) {
+  if (!terrain && !hazards) return null;
   const notes = [];
   const warnings = [];
-  let banjir;
-  let longsor;
-  let gempa = null;
-  let sumber;
+  let flood = hazards?.flood || null;
+  let landslide = hazards?.landslide || null;
+  let earthquake = hazards?.earthquake || null;
+  let source = hazards?.sumber || null;
+  let estimatedAny = false;
 
-  if (h) {
-    banjir = h.flood;
-    longsor = h.landslide;
-    gempa = h.earthquake;
-    sumber = h.sumber;
+  if (!flood && terrain) {
+    let points = 0;
+    if (terrain.elevation < 10) points += 2;
+    else if (terrain.elevation < 25) points += 1;
+    if (terrain.basin) points += 1;
+    if (terrain.relief300 < 6) points += 1;
+    if (climate && climate.maxDailyPrecip > 100) points += 1;
+    flood = riskFromPoints(points);
+    estimatedAny = true;
   }
-  if (!banjir && t) {
-    let pts = 0;
-    if (t.elevation < 10) pts += 2;
-    else if (t.elevation < 25) pts += 1;
-    if (t.basin) pts += 1;
-    if (t.relief300 < 6) pts += 1;
-    if (c && c.maxDailyPrecip > 100) pts += 1;
-    banjir = riskFromPoints(pts);
-    sumber = 'perkiraan topografi + hujan';
-  }
-  if (!longsor && t) {
-    let pts = 0;
-    if (t.maxSlope >= 15) pts += 2;
-    else if (t.maxSlope >= 8) pts += 1;
-    if (t.relief300 >= 60) pts += 1;
-    if (c && c.annualPrecip > 3000) pts += 1;
-    longsor = riskFromPoints(pts);
-    sumber = sumber || 'perkiraan topografi + hujan';
+  if (!landslide && terrain) {
+    let points = 0;
+    if (terrain.maxSlope >= 15) points += 2;
+    else if (terrain.maxSlope >= 8) points += 1;
+    if (terrain.relief300 >= 60) points += 1;
+    if (climate && climate.annualPrecip > 3000) points += 1;
+    landslide = riskFromPoints(points);
+    estimatedAny = true;
   }
 
-  let s = 100;
-  for (const [nama, lv] of [['banjir', banjir], ['longsor', longsor], ['gempa', gempa]]) {
-    if (!lv) continue;
-    notes.push(`Risiko ${nama}: ${lv}`);
-    s -= PENALTI_LEVEL[lv];
-    if (lv === 'tinggi') warnings.push(`Risiko ${nama} tinggi di lokasi ini.`);
+  let score = 100;
+  for (const [name, level] of [['banjir', flood], ['longsor', landslide], ['gempa', earthquake]]) {
+    if (!level) {
+      notes.push(`Data risiko ${name} belum tersedia.`);
+      continue;
+    }
+    notes.push(`Risiko ${name}: ${level}`);
+    score -= PENALTI_LEVEL[level];
+    if (level === 'tinggi') warnings.push(`Indikasi risiko ${name} tinggi; perlu verifikasi dengan sumber resmi dan kondisi lapangan.`);
   }
-  if (!gempa) notes.push('Risiko gempa belum tersedia (butuh sumber resmi BMKG/PVMBG).');
 
-  const foto = penaltiFoto(findings, 'bencana');
-  s -= foto.p;
-  warnings.push(...foto.warnings);
+  const photo = penaltiFoto(findings, 'bencana');
+  score -= photo.p;
+  warnings.push(...photo.warnings);
+
+  const completeOfficialData = Boolean(
+    hazards?.flood && hazards?.landslide && hazards?.earthquake,
+  );
+  if (estimatedAny) {
+    source = source
+      ? `${source} + estimasi topografi/iklim`
+      : 'Estimasi topografi + data hujan Open-Meteo';
+    notes.push('Sebagian komponen risiko dihitung sebagai indikasi, bukan data kejadian resmi.');
+  }
+  if (!completeOfficialData) {
+    warnings.push('Data bencana resmi belum lengkap; hasil banjir/longsor/gempa perlu diverifikasi.');
+  }
 
   return {
-    score: clamp(s),
+    score: clamp(score),
     notes,
     warnings,
-    sumber,
-    terverifikasi: !!h,
-    detail: { banjir, longsor, gempa },
+    sumber: source || 'Estimasi topografi/iklim',
+    terverifikasi: completeOfficialData,
+    detail: { banjir: flood, longsor: landslide, gempa: earthquake },
   };
 }
 
-function scoreIklim(c, sun, findings) {
-  if (!c && !sun) return null;
-  let s = 100;
+function scoreIklim(climate, sun, findings) {
+  if (!climate && !sun) return null;
+  let score = 100;
   const notes = [];
   const warnings = [];
-  if (c) {
-    if (c.avgRH != null) {
-      notes.push(`Kelembapan rata-rata ±${c.avgRH.toFixed(0)}%, hujan ${c.rainyDays} hari/tahun`);
-      if (c.avgRH >= 85) {
-        s -= 20;
-        warnings.push('Kelembapan sangat tinggi, risiko dinding lembap dan jamur besar.');
-      } else if (c.avgRH >= 80) {
-        s -= 10;
+  if (climate) {
+    if (climate.avgRH != null) {
+      notes.push(`Kelembapan rata-rata ±${climate.avgRH.toFixed(0)}%, hujan ${climate.rainyDays} hari/tahun`);
+      if (climate.avgRH >= 85) {
+        score -= 20;
+        warnings.push('Kelembapan sangat tinggi; risiko lembap dan jamur pada bangunan meningkat.');
+      } else if (climate.avgRH >= 80) {
+        score -= 10;
+        warnings.push('Kelembapan relatif tinggi; periksa ventilasi dan area yang lembap.');
       }
     }
-    if (c.rainyDays >= 220) s -= 10;
+    if (climate.rainyDays >= 220) score -= 10;
   }
   if (sun) {
     notes.push(`Matahari sore (15:00) dari arah ±${sun.afternoonBearing}° kompas`);
     if (sun.hotAfternoon === true) {
-      s -= 20;
-      warnings.push('Fasad utama menghadap arah matahari sore, ruangan berpotensi panas.');
+      score -= 20;
+      warnings.push('Fasad utama terpapar matahari sore; ruangan berpotensi lebih panas.');
     } else if (sun.hotAfternoon === null) {
       notes.push('Isi arah hadap rumah untuk menilai paparan matahari sore.');
     }
   }
-  const foto = penaltiFoto(findings, 'iklim');
-  s -= foto.p;
-  warnings.push(...foto.warnings);
-  return { score: clamp(s), notes, warnings, sumber: 'Open-Meteo + hitungan posisi matahari' };
+  const photo = penaltiFoto(findings, 'iklim');
+  score -= photo.p;
+  warnings.push(...photo.warnings);
+  return { score: clamp(score), notes, warnings, sumber: 'Open-Meteo Archive + hitungan posisi matahari' };
 }
 
 function scoreTanahAir(findings) {
-  const relevan = findings.filter((f) => ['tembok', 'tanah', 'air'].includes(f.kategori));
-  if (!relevan.length) return null; // belum ada foto: jangan mengarang nilai
-  let s = 100;
-  const foto = penaltiFoto(findings, 'tanah_air');
-  s -= foto.p;
+  const relevantCategories = ['tembok', 'lantai', 'pondasi', 'tanah', 'air'];
+  const relevant = findings.filter((finding) => relevantCategories.includes(finding.kategori));
+  if (!relevant.length) return null;
+  let score = 100;
+  const photo = penaltiFoto(findings, 'tanah_air');
+  score -= photo.p;
   return {
-    score: clamp(s),
-    notes: [`Berdasarkan ${relevan.length} temuan foto (indikasi visual, bukan uji lab)`],
-    warnings: foto.warnings,
-    sumber: 'Analisis foto Gemini',
+    score: clamp(score),
+    notes: [`Berdasarkan ${relevant.length} temuan foto dari bagian hunian/tanah/air (indikasi visual)`],
+    warnings: photo.warnings,
+    sumber: 'Analisis foto Gemini; bukan pemeriksaan struktur atau uji laboratorium',
   };
 }
 
-function scoreTataRuang(tr) {
-  // Belum tersambung ke GISTARU/RDTR. Kontrak: { zona: 'permukiman'|'hijau'|'industri'|'lainnya' }
-  if (!tr) return null;
-  const peta = { permukiman: 100, lainnya: 60, industri: 40, hijau: 20 };
-  const s = peta[tr.zona];
-  if (s == null) return null;
+function scoreTataRuang(spatial) {
+  if (!spatial) return null;
+  const mapping = { permukiman: 100, lainnya: 60, industri: 40, hijau: 20 };
+  const score = mapping[spatial.zona];
+  if (score == null) return null;
   const warnings = [];
-  if (tr.zona === 'hijau') warnings.push('Lokasi masuk zona hijau/lindung, kemungkinan tidak boleh dibangun hunian.');
-  if (tr.zona === 'industri') warnings.push('Lokasi dekat/masuk zona industri, perhatikan kebisingan dan polusi.');
-  return { score: s, notes: [`Zona: ${tr.zona}`], warnings, sumber: 'Tata ruang' };
+  if (spatial.zona === 'hijau') warnings.push('Lokasi terindikasi masuk zona hijau/lindung; periksa ketentuan RDTR resmi.');
+  if (spatial.zona === 'industri') warnings.push('Lokasi terindikasi pada/dekat zona industri; periksa kebisingan dan polusi.');
+  return { score, notes: [`Zona: ${spatial.zona}`], warnings, sumber: spatial.sumber || 'Data tata ruang' };
 }
 
-/**
- * Skor total = rata-rata berbobot dari kriteria yang DATANYA ADA.
- * Kriteria tanpa data tidak dianggap nol atau 100; cakupan dilaporkan terpisah.
- */
 function computeAssessment({ terrain, climate, sun, hazards, tataRuang, findings = [] }) {
-  const kriteria = {
+  const criteria = {
     topografi: scoreTopografi(terrain),
     bencana: scoreBencana(terrain, climate, hazards, findings),
     iklim: scoreIklim(climate, sun, findings),
     tanah_air: scoreTanahAir(findings),
     tata_ruang: scoreTataRuang(tataRuang),
   };
-  let bobotAda = 0;
-  let total = 0;
+  let availableWeight = 0;
+  let weightedTotal = 0;
   const detail = [];
   for (const id of Object.keys(BOBOT)) {
-    const k = kriteria[id];
+    const criterion = criteria[id];
     detail.push({
       id,
       label: LABEL[id],
       bobot: BOBOT[id],
-      tersedia: !!k,
-      skor: k ? k.score : null,
-      catatan: k ? k.notes : ['Data belum tersedia'],
-      warning: k ? k.warnings : [],
-      sumber: k ? k.sumber : null,
-      terverifikasi: k && k.terverifikasi === true,
+      tersedia: Boolean(criterion),
+      skor: criterion ? criterion.score : null,
+      catatan: criterion ? criterion.notes : ['Data belum tersedia'],
+      warning: criterion ? criterion.warnings : [],
+      sumber: criterion ? criterion.sumber : null,
+      terverifikasi: Boolean(criterion?.terverifikasi),
     });
-    if (k) {
-      bobotAda += BOBOT[id];
-      total += k.score * BOBOT[id];
+    if (criterion) {
+      availableWeight += BOBOT[id];
+      weightedTotal += criterion.score * BOBOT[id];
     }
   }
-  if (!bobotAda) return null;
-  let skor = clamp(total / bobotAda);
-  const warnings = detail.flatMap((d) => d.warning);
-  // Rata-rata berbobot bisa mengencerkan risiko fatal. Jika ada bencana berisiko
-  // tinggi, skor dibatasi agar tidak pernah tampil sebagai "cukup layak/layak".
-  const bencana = kriteria.bencana;
-  const adaTinggi = bencana && Object.values(bencana.detail || {}).includes('tinggi');
-  if (adaTinggi && skor > BATAS_RISIKO_TINGGI) {
-    skor = BATAS_RISIKO_TINGGI;
-    warnings.push('Skor dibatasi karena ada risiko bencana tingkat tinggi di lokasi ini.');
-  }
-  const kurang = detail.filter((d) => !d.tersedia).map((d) => d.label);
-  // Tanpa data bencana resmi, risiko banjir/longsor hanya perkiraan dari DEM kasar.
-  // Jangan beri vonis "Layak" (>=80) atas dasar perkiraan saja.
-  const bencanaTerverifikasi = !!(bencana && bencana.terverifikasi);
-  if (!bencanaTerverifikasi && skor > BATAS_TANPA_VERIFIKASI) {
-    skor = BATAS_TANPA_VERIFIKASI;
-    warnings.push(
-      'Data bencana resmi belum tersambung, jadi skor dibatasi maksimal 79 dan belum bisa disebut "Layak".'
-    );
+  if (!availableWeight) return null;
+
+  const scoreIndicative = clamp(weightedTotal / availableWeight);
+  let score = scoreIndicative;
+  let scoreCapNote = null;
+  const warnings = detail.flatMap((item) => item.warning);
+  const disaster = criteria.bencana;
+  const hasHighRisk = disaster && Object.values(disaster.detail || {}).includes('tinggi');
+  if (hasHighRisk && score > BATAS_RISIKO_TINGGI) {
+    score = BATAS_RISIKO_TINGGI;
+    scoreCapNote = 'Skor kelayakan final dibatasi karena terdapat komponen risiko bencana tingkat tinggi.';
+    warnings.push(scoreCapNote)
   }
 
-  // Jangan pernah memberi vonis "layak" bila datanya terlalu sedikit.
-  const cakupan = bobotAda / 100;
-  const vonis =
-    cakupan < BATAS_CAKUPAN
-      ? { label: 'Data belum cukup untuk menilai kelayakan', tingkat: 'tidak_cukup' }
-      : verdict(skor);
+  const missing = detail.filter((item) => !item.tersedia).map((item) => item.label);
+  const disasterVerified = Boolean(disaster?.terverifikasi);
+  if (!disasterVerified && score > BATAS_TANPA_VERIFIKASI) {
+    score = BATAS_TANPA_VERIFIKASI;
+    scoreCapNote = 'Skor kelayakan final dibatasi maksimal 79 karena data bencana resmi belum lengkap.';
+    warnings.push(scoreCapNote)
+  }
+
+  const coverage = availableWeight / 100;
+  let judgment = verdict(score);
+  if (coverage < BATAS_CAKUPAN) {
+    judgment = { label: 'Data belum cukup untuk menilai kelayakan', tingkat: 'tidak_cukup' };
+  } else if (!disasterVerified && scoreIndicative > BATAS_TANPA_VERIFIKASI && !hasHighRisk) {
+    judgment = { label: 'Skor indikatif tinggi; verifikasi bencana belum lengkap', tingkat: 'belum_terverifikasi' };
+  }
+
   return {
-    skor,
-    ...vonis,
-    cakupan,
-    catatan_cakupan: kurang.length
-      ? `Skor dihitung dari ${Math.round(bobotAda)}% bobot penilaian. Belum ada data: ${kurang.join(', ')}.`
+    skor: score,
+    skor_indikatif: scoreIndicative,
+    catatan_skor: scoreCapNote,
+    ...judgment,
+    cakupan: coverage,
+    catatan_cakupan: missing.length
+      ? `Skor dihitung dari ${Math.round(availableWeight)}% bobot penilaian. Belum ada data: ${missing.join(', ')}.`
       : null,
     kriteria: detail,
     warnings,

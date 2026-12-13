@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../api.dart';
 import '../state.dart';
 import 'photo_screen.dart';
@@ -11,6 +12,9 @@ class ResultScreen extends StatefulWidget {
 }
 
 class _ResultScreenState extends State<ResultScreen> {
+  static const _deepGreen = Color(0xFF123C3A);
+  static const _green = Color(0xFF087F73);
+
   Map<String, dynamic>? _data;
   String? _error;
   bool _loading = true;
@@ -23,60 +27,76 @@ class _ResultScreenState extends State<ResultScreen> {
 
   Future<void> _load() async {
     final pin = session.pin;
-    if (pin == null) return;
+    if (pin == null) {
+      setState(() {
+        _loading = false;
+        _error = 'Pilih titik lokasi pada peta terlebih dahulu.';
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final d = await Api.assess(
+      final data = await Api.assess(
         lat: pin.latitude,
         lon: pin.longitude,
         facing: session.facing,
         findings: session.findings,
       );
       if (!mounted) return;
-      setState(() => _data = d);
-    } catch (e) {
+      setState(() => _data = data);
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _error = e.toString());
+      setState(() => _error = error.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
   Color _warna(String? tingkat) => switch (tingkat) {
-        'baik' => const Color(0xFF2E7D32),
-        'cukup' => const Color(0xFFF9A825),
-        'berisiko' => const Color(0xFFEF6C00),
-        'tidak_cukup' => const Color(0xFF757575),
-        _ => const Color(0xFFC62828),
+        'baik' => const Color(0xFF087F73),
+        'cukup' => const Color(0xFFB7791F),
+        'berisiko' => const Color(0xFFCE7628),
+        'tidak_cukup' => const Color(0xFF667B76),
+        'belum_terverifikasi' => const Color(0xFF386C68),
+        _ => const Color(0xFFB93838),
       };
 
-  String _rp(num v) {
-    final s = v.round().toString();
-    final b = StringBuffer();
-    for (var i = 0; i < s.length; i++) {
-      if (i > 0 && (s.length - i) % 3 == 0) b.write('.');
-      b.write(s[i]);
+  String _rp(num value) {
+    final digits = value.round().toString();
+    final buffer = StringBuffer();
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) buffer.write('.');
+      buffer.write(digits[i]);
     }
-    return 'Rp$b';
+    return 'Rp$buffer';
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Hasil Penilaian')),
+      appBar: AppBar(
+        backgroundColor: _deepGreen,
+        foregroundColor: Colors.white,
+        title: const Text('Hasil Penilaian'),
+      ),
       floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: _green,
+        foregroundColor: Colors.white,
         onPressed: () async {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => const PhotoScreen()));
-          _load(); // hitung ulang dengan temuan foto terbaru
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const PhotoScreen()),
+          );
+          _load();
         },
         icon: const Icon(Icons.photo_camera_outlined),
-        label: const Text('Scan foto'),
+        label: const Text('Periksa bagian rumah'),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: _green))
           : _error != null
               ? Center(
                   child: Padding(
@@ -96,14 +116,22 @@ class _ResultScreenState extends State<ResultScreen> {
   }
 
   Widget _buildResult(BuildContext context) {
-    final d = _data!;
-    final warna = _warna(d['tingkat'] as String?);
-    final kriteria = (d['kriteria'] as List).cast<Map<String, dynamic>>();
-    final warnings = (d['warnings'] as List).cast<String>();
-    final biaya = d['estimasi_biaya'] as Map<String, dynamic>?;
+    final data = _data!;
+    final tingkat = data['tingkat']?.toString();
+    final color = _warna(tingkat);
+    final criteriaRaw = data['kriteria'];
+    final criteria = criteriaRaw is List
+        ? criteriaRaw.whereType<Map<String, dynamic>>().toList()
+        : <Map<String, dynamic>>[];
+    final warningRaw = data['warnings'];
+    final warnings = warningRaw is List ? warningRaw.map((item) => item.toString()).toList() : <String>[];
+    final costs = data['estimasi_biaya'] as Map<String, dynamic>?;
+    final score = (data['skor_indikatif'] as num?) ?? (data['skor'] as num);
+    final cappedScore = data['skor'] as num;
+    final scoreIsIndicative = data['skor_indikatif'] != null && score.round() != cappedScore.round();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
       children: [
         Center(
           child: Stack(
@@ -113,16 +141,16 @@ class _ResultScreenState extends State<ResultScreen> {
                 width: 150,
                 height: 150,
                 child: CircularProgressIndicator(
-                  value: (d['skor'] as num) / 100,
-                  strokeWidth: 12,
-                  color: warna,
-                  backgroundColor: warna.withOpacity(0.15),
+                  value: (score / 100).clamp(0.0, 1.0).toDouble(),
+                  strokeWidth: 11,
+                  color: color,
+                  backgroundColor: color.withValues(alpha: 0.14),
                 ),
               ),
               Column(
                 children: [
-                  Text('${d['skor']}', style: Theme.of(context).textTheme.displayMedium?.copyWith(color: warna)),
-                  const Text('dari 100'),
+                  Text('$score', style: Theme.of(context).textTheme.displayMedium?.copyWith(color: color, fontWeight: FontWeight.w700)),
+                  const Text('indikasi / 100', style: TextStyle(fontSize: 11)),
                 ],
               ),
             ],
@@ -131,39 +159,52 @@ class _ResultScreenState extends State<ResultScreen> {
         const SizedBox(height: 12),
         Center(
           child: Text(
-            d['label'] as String,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(color: warna, fontWeight: FontWeight.bold),
+            data['label']?.toString() ?? 'Hasil belum tersedia',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(color: color, fontWeight: FontWeight.bold),
             textAlign: TextAlign.center,
           ),
         ),
-        if (d['catatan_cakupan'] != null) ...[
+        if (scoreIsIndicative) ...[
+          const SizedBox(height: 8),
+          Card(
+            color: const Color(0xFFE7F0EE),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                'Skor indikatif berdasarkan data yang tersedia adalah ${score.round()}. ${data['catatan_skor'] ?? 'Skor final masih dibatasi oleh keterbatasan data.'} Angka ini bukan sertifikat aman atau layak bangun.',
+                style: const TextStyle(color: _deepGreen, fontSize: 12),
+              ),
+            ),
+          ),
+        ],
+        if (data['catatan_cakupan'] != null) ...[
           const SizedBox(height: 8),
           Card(
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: Text(d['catatan_cakupan'] as String),
+              child: Text(data['catatan_cakupan'].toString()),
             ),
           ),
         ],
         if (warnings.isNotEmpty) ...[
           const SizedBox(height: 16),
-          Text('Peringatan', style: Theme.of(context).textTheme.titleMedium),
+          Text('Peringatan dan hal yang perlu diperiksa', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: _deepGreen)),
           const SizedBox(height: 4),
-          for (final w in warnings)
+          for (final warning in warnings)
             ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.warning_amber_rounded, color: Color(0xFFEF6C00)),
-              title: Text(w),
+              leading: const Icon(Icons.info_outline, color: Color(0xFFB7791F)),
+              title: Text(warning),
             ),
         ],
         const SizedBox(height: 16),
-        Text('Rincian per kriteria', style: Theme.of(context).textTheme.titleMedium),
-        for (final k in kriteria) _kriteriaCard(context, k),
-        if (biaya != null) ...[
+        Text('Rincian penilaian', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: _deepGreen)),
+        for (final criterion in criteria) _kriteriaCard(context, criterion),
+        if (costs != null) ...[
           const SizedBox(height: 16),
-          Text('Estimasi biaya perbaikan', style: Theme.of(context).textTheme.titleMedium),
+          Text('Estimasi biaya indikatif', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: _deepGreen)),
           const SizedBox(height: 4),
           Card(
             child: Padding(
@@ -171,33 +212,42 @@ class _ResultScreenState extends State<ResultScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final it in (biaya['items'] as List).cast<Map<String, dynamic>>())
+                  for (final item in ((costs['items'] as List?) ?? []).whereType<Map<String, dynamic>>())
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Text('${it['item']}\n${_rp(it['min'])} – ${_rp(it['max'])}'),
+                      child: Text('${item['item']}\n${_rp(item['min'] as num)} – ${_rp(item['max'] as num)}'),
                     ),
-                  const Divider(),
-                  Text(
-                    'Total: ${_rp(biaya['total_min'])} – ${_rp(biaya['total_max'])}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(biaya['catatan'] as String, style: Theme.of(context).textTheme.bodySmall),
+                  if (costs['total_min'] is num && costs['total_max'] is num) ...[
+                    const Divider(),
+                    Text(
+                      'Total acuan: ${_rp(costs['total_min'] as num)} – ${_rp(costs['total_max'] as num)}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                  if ((costs['unpriced'] as List?)?.isNotEmpty == true) ...[
+                    const SizedBox(height: 6),
+                    const Text('Belum ada acuan harga untuk:', style: TextStyle(fontWeight: FontWeight.w600)),
+                    for (final item in (costs['unpriced'] as List))
+                      Text('• ${item is Map ? item['jenis'] : item}'),
+                  ],
+                  const SizedBox(height: 6),
+                  Text(costs['catatan']?.toString() ?? 'Estimasi bukan RAB.', style: Theme.of(context).textTheme.bodySmall),
                 ],
               ),
             ),
           ),
         ],
         const SizedBox(height: 16),
-        Text(d['disclaimer'] as String, style: Theme.of(context).textTheme.bodySmall),
+        Text(data['disclaimer']?.toString() ?? '', style: Theme.of(context).textTheme.bodySmall),
       ],
     );
   }
 
-  Widget _kriteriaCard(BuildContext context, Map<String, dynamic> k) {
-    final ada = k['tersedia'] == true;
-    final skor = k['skor'] as num?;
-    final catatan = (k['catatan'] as List).cast<String>();
+  Widget _kriteriaCard(BuildContext context, Map<String, dynamic> criterion) {
+    final available = criterion['tersedia'] == true;
+    final score = criterion['skor'] as num?;
+    final rawNotes = criterion['catatan'];
+    final notes = rawNotes is List ? rawNotes.map((item) => item.toString()).toList() : <String>[];
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -206,22 +256,22 @@ class _ResultScreenState extends State<ResultScreen> {
           children: [
             Row(
               children: [
-                Expanded(child: Text(k['label'] as String, style: const TextStyle(fontWeight: FontWeight.w600))),
-                Text(ada ? '$skor' : 'belum ada data'),
+                Expanded(child: Text(criterion['label']?.toString() ?? 'Kriteria', style: const TextStyle(fontWeight: FontWeight.w600))),
+                Text(available ? '${score?.round() ?? '-'} / 100' : 'Belum ada data'),
               ],
             ),
-            if (ada) ...[
-              const SizedBox(height: 6),
+            if (available && score != null) ...[
+              const SizedBox(height: 7),
               LinearProgressIndicator(
-                value: skor! / 100,
-                color: _warna(skor >= 80 ? 'baik' : skor >= 60 ? 'cukup' : skor >= 40 ? 'berisiko' : 'bahaya'),
+                value: (score / 100).clamp(0.0, 1.0).toDouble(),
+                color: _warna(score >= 80 ? 'baik' : score >= 60 ? 'cukup' : score >= 40 ? 'berisiko' : 'bahaya'),
               ),
             ],
             const SizedBox(height: 6),
-            for (final c in catatan) Text(c, style: Theme.of(context).textTheme.bodySmall),
-            if (ada && k['sumber'] != null)
+            for (final note in notes) Text(note, style: Theme.of(context).textTheme.bodySmall),
+            if (available && criterion['sumber'] != null)
               Text(
-                'Sumber: ${k['sumber']}${k['terverifikasi'] == true ? '' : ' (perkiraan)'}',
+                'Sumber: ${criterion['sumber']}${criterion['terverifikasi'] == true ? '' : ' (indikasi/perkiraan)'}',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic),
               ),
           ],

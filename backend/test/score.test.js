@@ -32,9 +32,9 @@ test('skor aman untuk lokasi tinggi, datar, dan kering', () => {
   const r = computeAssessment({ terrain, climate, sun, hazards: null, findings: [] });
   // Tanpa data bencana resmi, skor dibatasi 79 meski semua kriteria sempurna.
   assert.strictEqual(r.skor, 79);
-  assert.strictEqual(r.tingkat, 'cukup');
+  assert.strictEqual(r.tingkat, 'belum_terverifikasi');
   assert.ok(r.cakupan < 1);
-  assert.ok(r.catatan_cakupan.includes('Kualitas tanah & air'));
+  assert.ok(r.catatan_cakupan.includes('Kondisi tanah, bangunan & air'));
 });
 
 test('dengan data bencana resmi, lokasi aman boleh divonis Layak', () => {

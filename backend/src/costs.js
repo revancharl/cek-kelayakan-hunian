@@ -1,6 +1,6 @@
-// Tabel harga acuan (Rupiah). SEMUA ANGKA DI BAWAH ADALAH PLACEHOLDER kasar,
-// bukan data harga resmi. Ganti dengan harga satuan daerahmu (HSPK/survei toko/tukang).
-// AI hanya memilih item dan volume; angka rupiah selalu berasal dari tabel ini.
+// Tabel berikut adalah placeholder kasar, bukan harga resmi atau RAB.
+// Gunakan HSPK/SSH daerah atau survei harga tukang/toko setempat sebelum dipakai.
+// Jenis baru yang belum mempunyai acuan harga akan ditandai, bukan diberi angka rekaan.
 const HARGA = {
   retak_rambut: { item: 'Plamir dan cat ulang dinding retak rambut', satuan: 'm2', min: 45000, max: 90000, volDefault: 3 },
   retak_struktural: { item: 'Perbaikan retak struktural (injeksi/perkuatan), perlu insinyur', satuan: 'titik', min: 1500000, max: 6000000, volDefault: 1 },
@@ -17,30 +17,36 @@ const FAKTOR = { ringan: 0.6, sedang: 1, berat: 1.5 };
 
 function estimateCost(findings) {
   const items = [];
+  const unpriced = [];
   let min = 0;
   let max = 0;
-  for (const f of findings) {
-    const h = HARGA[f.jenis];
-    if (!h) continue;
-    if (typeof f.keyakinan === 'number' && f.keyakinan < 0.4) continue;
-    const faktor = FAKTOR[f.keparahan] ?? 1;
-    const vol =
-      h.satuan === 'm2' && Number.isFinite(f.estimasi_luas_m2) && f.estimasi_luas_m2 > 0
-        ? Math.min(f.estimasi_luas_m2, 200)
-        : h.volDefault;
-    const lo = Math.round(h.min * vol * faktor);
-    const hi = Math.round(h.max * vol * faktor);
-    min += lo;
-    max += hi;
-    items.push({ jenis: f.jenis, item: h.item, volume: vol, satuan: h.satuan, min: lo, max: hi });
+  for (const finding of findings) {
+    if (finding.jenis === 'tidak_ada_masalah') continue;
+    if (typeof finding.keyakinan === 'number' && finding.keyakinan < 0.4) continue;
+    const price = HARGA[finding.jenis];
+    if (!price) {
+      unpriced.push({ jenis: finding.jenis, kategori: finding.kategori });
+      continue;
+    }
+    const factor = FAKTOR[finding.keparahan] ?? 1;
+    const volume = price.satuan === 'm2' && Number.isFinite(finding.estimasi_luas_m2) && finding.estimasi_luas_m2 > 0
+      ? Math.min(finding.estimasi_luas_m2, 200)
+      : price.volDefault;
+    const low = Math.round(price.min * volume * factor);
+    const high = Math.round(price.max * volume * factor);
+    min += low;
+    max += high;
+    items.push({ jenis: finding.jenis, item: price.item, volume, satuan: price.satuan, min: low, max: high });
   }
-  if (!items.length) return null;
+  if (!items.length && !unpriced.length) return null;
   return {
     items,
-    total_min: min,
-    total_max: max,
-    catatan:
-      'Estimasi kasar berdasarkan tabel harga acuan, bukan RAB. Minta penawaran tukang/kontraktor setempat.',
+    total_min: items.length ? min : null,
+    total_max: items.length ? max : null,
+    unpriced,
+    catatan: unpriced.length
+      ? 'Sebagian temuan belum memiliki acuan harga. Angka yang tersedia hanyalah placeholder kasar, bukan harga resmi atau RAB; minta penawaran setempat.'
+      : 'Angka merupakan placeholder kasar, bukan harga resmi atau RAB. Minta penawaran tukang/kontraktor setempat.',
   };
 }
 

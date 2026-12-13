@@ -26,7 +26,7 @@ class _MapScreenState extends State<MapScreen> {
   // Titik awal: Bogor. Ganti sesuai kebutuhan.
   static const _awal = LatLng(-6.595, 106.816);
   static const _minZoom = 3.0;
-  static const _maxZoom = 18.0;
+  static const _maxZoom = 19.0;
   final _map = MapController();
 
   void _zoom(double delta) {
@@ -43,7 +43,15 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Cek Kelayakan Hunian')),
+      appBar: AppBar(
+        title: Row(
+          children: [
+            Image.asset('assets/branding/self_survey_mark.png', width: 30, height: 30),
+            const SizedBox(width: 10),
+            const Text('Self Survey', style: TextStyle(fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
       body: ListenableBuilder(
         listenable: session,
         builder: (context, _) {
@@ -61,7 +69,13 @@ class _MapScreenState extends State<MapScreen> {
                         minZoom: _minZoom,
                         maxZoom: _maxZoom,
                         interactionOptions: const InteractionOptions(
-                          flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+                          flags: InteractiveFlag.drag |
+                              InteractiveFlag.pinchZoom |
+                              InteractiveFlag.pinchMove |
+                              InteractiveFlag.doubleTapZoom |
+                              InteractiveFlag.doubleTapDragZoom |
+                              InteractiveFlag.scrollWheelZoom |
+                              InteractiveFlag.flingAnimation,
                         ),
                         onTap: (_, p) => session.setPin(p),
                       ),
@@ -69,6 +83,7 @@ class _MapScreenState extends State<MapScreen> {
                         TileLayer(
                           urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                           userAgentPackageName: 'com.example.cek_hunian',
+                          maxZoom: 19,
                         ),
                         if (pin != null)
                           MarkerLayer(markers: [
@@ -79,6 +94,12 @@ class _MapScreenState extends State<MapScreen> {
                               child: const Icon(Icons.location_on, size: 44, color: Colors.red),
                             ),
                           ]),
+                        RichAttributionWidget(
+                          alignment: AttributionAlignment.bottomLeft,
+                          attributions: const [
+                            TextSourceAttribution('© OpenStreetMap contributors'),
+                          ],
+                        ),
                       ],
                     ),
                     Positioned(
