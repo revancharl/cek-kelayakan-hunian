@@ -1,7 +1,7 @@
-{
-  "version": "1.0.0",
-  "build": 1,
-  "notes": "",
-  "apkUrl": "",
+﻿{
+  "version": "1.0.3",
+  "build": 4,
+  "notes": "Perbaikan mekanisme pembaruan dan penanganan error installer.",
+  "apkUrl": "https://github.com/revancharl/cek-kelayakan-hunian/releases/download/v1.0.3/self-survey-1.0.3.apk",
   "force": false
 }
