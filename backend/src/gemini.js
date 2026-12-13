@@ -268,7 +268,7 @@ function isQuotaExceeded(message) {
   );
 }
 
-async function analyzePhoto({
+async function analyzePhotoWithGemini({
   imageBase64,
   mimeType,
   kategori,
@@ -464,6 +464,134 @@ async function analyzePhoto({
   }
 
   return sanitize(parsed, kategori);
+}
+
+
+const crypto = require('crypto');
+
+const PHOTO_CACHE = new Map();
+const PHOTO_CACHE_LIMIT = 100;
+const GEMINI_MAX_CONCURRENT = 2;
+const GEMINI_COOLDOWN_MS = 5 * 60 * 1000;
+
+let geminiInFlight = 0;
+let geminiCooldownUntil = 0;
+
+function localFallback(reason) {
+  return {
+    temuan: [],
+    status: 'analisis_ai_tidak_tersedia',
+    mode: 'fallback_lokal',
+    ai_tersedia: false,
+    catatan:
+      'Analisis AI belum berhasil dilakukan. Tidak ada diagnosis visual yang dibuat. ' +
+      'Hasil ini bukan penilaian bahwa hunian aman. ' + reason,
+  };
+}
+
+async function analyzePhoto(input) {
+  const { imageBase64, mimeType, kategori } = input || {};
+
+  if (!JENIS_PER_KATEGORI[kategori]) {
+    throw Object.assign(new Error('Kategori pemeriksaan tidak valid.'), {
+      status: 400,
+    });
+  }
+
+  if (typeof imageBase64 !== 'string' || !imageBase64) {
+    throw Object.assign(new Error('Gambar kosong.'), { status: 400 });
+  }
+
+  if (!MIME_OK.has(mimeType)) {
+    throw Object.assign(
+      new Error('Format gambar harus jpeg/png/webp.'),
+      { status: 400 }
+    );
+  }
+
+  if (imageBase64.length * 0.75 > MAX_BYTES) {
+    throw Object.assign(
+      new Error('Gambar kosong atau lebih dari 3 MB.'),
+      { status: 400 }
+    );
+  }
+
+  const hash = crypto
+    .createHash('sha256')
+    .update(kategori)
+    .update(mimeType || '')
+    .update(imageBase64)
+    .digest('hex');
+
+  const cached = PHOTO_CACHE.get(hash);
+
+  if (cached && cached.expiresAt > Date.now()) {
+    return {
+      ...cached.result,
+      mode: 'cache',
+      ai_tersedia: true,
+      catatan: (cached.result.catatan || '') +
+        ' Hasil menggunakan cache analisis sebelumnya.',
+    };
+  }
+
+  if (cached) PHOTO_CACHE.delete(hash);
+
+  if (Date.now() < geminiCooldownUntil) {
+    return localFallback(
+      'Layanan Gemini sedang dalam masa jeda setelah pembatasan kuota. Coba lagi beberapa menit kemudian.'
+    );
+  }
+
+  if (geminiInFlight >= GEMINI_MAX_CONCURRENT) {
+    return localFallback(
+      'Kapasitas permintaan AI sedang penuh. Silakan coba kembali.'
+    );
+  }
+
+  geminiInFlight++;
+
+  try {
+    const result = await analyzePhotoWithGemini(input);
+
+    PHOTO_CACHE.set(hash, {
+      result,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    });
+
+    while (PHOTO_CACHE.size > PHOTO_CACHE_LIMIT) {
+      const oldestKey = PHOTO_CACHE.keys().next().value;
+      PHOTO_CACHE.delete(oldestKey);
+    }
+
+    return {
+      ...result,
+      mode: 'gemini',
+      ai_tersedia: true,
+    };
+  } catch (error) {
+    const quotaError =
+      error.status === 429 ||
+      /quota|billing|exceeded your current quota/i.test(error.message || '');
+
+    if (quotaError) {
+      geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
+
+      return localFallback(
+        'Kuota Gemini sedang tidak tersedia. Sistem akan mencoba kembali setelah masa jeda.'
+      );
+    }
+
+    if (error.status === 503 || error.status === 502 || error.status === 504) {
+      return localFallback(
+        'Layanan AI sedang mengalami gangguan atau tidak merespons.'
+      );
+    }
+
+    throw error;
+  } finally {
+    geminiInFlight = Math.max(0, geminiInFlight - 1);
+  }
 }
 
 module.exports = {
