@@ -1,5 +1,7 @@
 const express = require('express');
 const cors = require('cors');
+const crypto = require('node:crypto');
+const { getFirebaseServices } = require('./firebase-admin');
 const { getTerrain, getClimate, getSun } = require('./sources');
 const { getHazards } = require('./hazards');
 const { computeAssessment } = require('./scoring');
@@ -49,6 +51,27 @@ function rateLimit({ key, limit, windowMs }) {
   };
 }
 
+// Admin-only endpoint authentication. Never expose the secret to the app.
+function requireAdminSecret(req, res, next) {
+  const expected = process.env.SELF_SURVEY_ADMIN_SECRET;
+  const provided = req.get('x-admin-secret') || '';
+
+  if (!expected) {
+    return res.status(503).json({ error: 'Admin endpoint belum dikonfigurasi.' });
+  }
+
+  const expectedBuffer = Buffer.from(expected);
+  const providedBuffer = Buffer.from(provided);
+
+  if (
+    expectedBuffer.length !== providedBuffer.length ||
+    !crypto.timingSafeEqual(expectedBuffer, providedBuffer)
+  ) {
+    return res.status(401).json({ error: 'Autentikasi admin gagal.' });
+  }
+
+  return next();
+}
 // Findings from the app are untrusted: allow only the known types and fields.
 function cleanFindings(list) {
   if (!Array.isArray(list)) return [];
@@ -64,7 +87,7 @@ app.get('/', (_req, res) => {
   res.json({
     service: 'Self Survey API',
     status: 'ready',
-    endpoints: ['GET /health', 'GET /app-version', 'POST /assess', 'GET /disaster-intelligence', 'POST /analyze-photo'],
+    endpoints: ['GET /health', 'GET /app-version', 'POST /assess', 'GET /disaster-intelligence', 'POST /analyze-photo', 'POST /admin/fcm-test'],
   });
 });
 
@@ -166,6 +189,54 @@ app.post('/analyze-photo', rateLimit({ key: 'photo', limit: 30, windowMs: 60_000
   }
 });
 
+app.post(
+  '/admin/fcm-test',
+  rateLimit({ key: 'admin-fcm-test', limit: 5, windowMs: 60_000 }),
+  requireAdminSecret,
+  async (req, res) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+    const severity = req.body?.severity;
+
+    if (!token || token.length > 4096) {
+      return res.status(400).json({ error: 'FCM token tidak valid.' });
+    }
+
+    if (!title || title.length > 120 || !body || body.length > 1000) {
+      return res.status(400).json({ error: 'Judul atau isi notifikasi tidak valid.' });
+    }
+
+    const channels = {
+      critical: 'self_survey_critical_alerts_v1',
+      warning: 'self_survey_warning_alerts_v1',
+      info: 'self_survey_public_info_v1',
+    };
+
+    if (!Object.hasOwn(channels, severity)) {
+      return res.status(400).json({ error: 'Severity harus critical, warning, atau info.' });
+    }
+
+    try {
+      const { messaging } = getFirebaseServices();
+      const messageId = await messaging.send({
+        token,
+        notification: { title, body },
+        data: { severity, title, body },
+        android: {
+          priority: severity === 'info' ? 'normal' : 'high',
+          notification: {
+            channelId: channels[severity],
+          },
+        },
+      });
+
+      return res.json({ ok: true, messageId, severity });
+    } catch (_error) {
+      return res.status(502).json({ error: 'Pengiriman FCM gagal. Periksa konfigurasi Firebase dan token perangkat.' });
+    }
+  },
+);
 app.use((req, res) => {
   res.status(404).json({ error: `Endpoint ${req.method} ${req.path} tidak ditemukan.` });
 });
